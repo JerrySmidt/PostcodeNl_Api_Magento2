@@ -15,7 +15,6 @@ define([
             },
             listens: {
                 value: 'onValue',
-                '${$.parentName}.address_autofill_intl:selectAddress': 'onSelectAddress',
             },
             template: 'ui/form/field',
             elementTmpl: 'PostcodeEu_AddressValidation/form/element/address-autofill-field',
@@ -46,6 +45,8 @@ define([
             this.autofillIntl((component) => {
                 this.setValueFromAddress(component.address());
                 component.address.subscribe(this.setValueFromAddress.bind(this));
+                // Not via `listens`: Magento passes a copy of the value to listeners in other components.
+                component.on('selectAddress', this.onSelectAddress.bind(this));
             });
 
             return this;
@@ -77,6 +78,8 @@ define([
 
         /**
          * Add the current residence line to a newly selected address, before it's stored.
+         *
+         * Modifies the address in place; the autocomplete binding stores this same object afterwards.
          *
          * @param {Object} address - Copy of selected address
          */
