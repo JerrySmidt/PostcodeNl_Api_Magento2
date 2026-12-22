@@ -391,6 +391,13 @@ class ApiClientHelperTest extends TestCase
             'buildingNumber' => '',
             'buildingNumberAddition' => '',
         ];
+        $withoutStreet = [
+            'street' => '',
+            'building' => 'Buckingham Palace',
+            'buildingNumber' => null,
+            'buildingNumberAddition' => 'Buckingham Palace',
+        ];
+        $gbrDetails = ['gbrBuilding' => ['number' => null, 'addition' => null]];
 
         return [
             'split street values joins remainder' => [
@@ -473,6 +480,78 @@ class ApiClientHelperTest extends TestCase
                 ],
                 ['gbrBuilding' => ['number' => 10, 'addition' => 'A']],
                 ['Flat 1 High Street', 'London'],
+            ],
+            'split without street uses first of 1 lines' => [
+                true,
+                1,
+                'GB',
+                $withoutStreet,
+                $gbrDetails,
+                ['Buckingham Palace'],
+            ],
+            'split without street uses first of 2 lines' => [
+                true,
+                2,
+                'GB',
+                $withoutStreet,
+                $gbrDetails,
+                ['Buckingham Palace'],
+            ],
+            'split without street uses first of 3 lines' => [
+                true,
+                3,
+                'GB',
+                $withoutStreet,
+                $gbrDetails,
+                ['Buckingham Palace'],
+            ],
+            'split with null street' => [
+                true,
+                2,
+                'GB',
+                ['street' => null] + $withoutStreet,
+                $gbrDetails,
+                ['Buckingham Palace'],
+            ],
+            'split without addition has no trailing space' => [
+                true,
+                2,
+                'AT',
+                ['street' => 'Damrak', 'building' => '42', 'buildingNumber' => '42', 'buildingNumberAddition' => null],
+                [],
+                ['Damrak', '42'],
+            ],
+            'united kingdom without street has no empty line' => [
+                false,
+                2,
+                'GB',
+                $withoutStreet,
+                $gbrDetails,
+                ['Buckingham Palace'],
+            ],
+            'united kingdom null street has no separator' => [
+                false,
+                1,
+                'GB',
+                ['street' => null] + $withoutStreet,
+                $gbrDetails,
+                ['Buckingham Palace'],
+            ],
+            'united kingdom building spans lines without street' => [
+                false,
+                2,
+                'GB',
+                ['building' => 'Flat 1, Rose House'] + $withoutStreet,
+                $gbrDetails,
+                ['Flat 1', 'Rose House'],
+            ],
+            'luxembourg without building has no separator' => [
+                false,
+                1,
+                'LU',
+                ['street' => 'Château Koedange', 'building' => null],
+                ['luxCanton' => ['name' => 'Mersch']],
+                ['Château Koedange'],
             ],
             'default layout is trimmed' => [
                 false,

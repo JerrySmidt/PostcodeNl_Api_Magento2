@@ -267,6 +267,7 @@ class ApiClientHelper extends AbstractHelper
      * Get street lines from an address details response.
      *
      * The amount of lines is limited by the configured number of lines in a street address.
+     * Without a street (e.g. "Buckingham Palace"), the building is used as the first line.
      *
      * @param array $addressDetails
      * @return array - Street lines formatted according to country and config.
@@ -275,37 +276,36 @@ class ApiClientHelper extends AbstractHelper
     {
         $address = $addressDetails['address'];
         $countryIso2 = $addressDetails['country']['iso2Code'];
-        $lastLineIndex = $this->_addressHelper->getStreetLines() - 1;
+        $lineCount = $this->_addressHelper->getStreetLines();
+        $street = $address['street'] ?? '';
+        $building = $address['building'] ?? '';
 
         if ($this->_storeConfigHelper->isSetFlag('split_street_values')) {
+            if ($street === '') {
+                return [$building]; // First street line is required.
+            }
+
             // Assume fields are fixed street parts, independent of country.
             $parts = [
-                $address['street'],
+                $street,
                 $address['buildingNumber'] ?? '',
                 $address['buildingNumberAddition'] ?? '',
             ];
-            $lines = array_slice($parts, 0, $lastLineIndex);
-            $lines[] = implode(' ', array_slice($parts, $lastLineIndex));
+            $lines = array_slice($parts, 0, $lineCount - 1);
+            $lines[] = trim(implode(' ', array_slice($parts, $lineCount - 1)));
         } elseif ($countryIso2 === 'LU') {
-            $lines = [$address['building'] . ', ' . $address['street']];
+            $lines = [trim($building . ', ' . $street, ', ')]; // Some addresses have no building.
         } elseif ($countryIso2 === 'FR') {
-            $lines = [trim($address['building'] . ' ' . $address['street'])];
+            $lines = [trim($building . ' ' . $street)];
         } elseif ($countryIso2 === 'GB') {
-            $building = $addressDetails['details']['gbrBuilding'];
-            if ($address['street'] === '') {
-                $separator = '';
-            } elseif ($building['number'] === null && $building['addition'] === null) {
-                $separator = ', ';
-            } else {
-                $separator = ' ';
-            }
+            $gbrBuilding = $addressDetails['details']['gbrBuilding'];
+            $hasNumber = $gbrBuilding['number'] !== null || $gbrBuilding['addition'] !== null;
+            $line = trim($building . ($hasNumber ? ' ' : ', ') . $street, ', ');
 
-            // Support multiple lines in British address.
-            $parts = explode(', ', $address['building'] . $separator . $address['street']);
-            $lines = array_slice($parts, 0, $lastLineIndex);
-            $lines[] = implode(', ', array_slice($parts, $lastLineIndex));
+            // Support multiple lines in British address. Last line contains the remainder.
+            $lines = explode(', ', $line, $lineCount);
         } else {
-            $lines = [trim($address['street'] . ' ' . $address['building'])];
+            $lines = [trim($street . ' ' . $building)];
         }
 
         return $lines;
