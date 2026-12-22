@@ -2,7 +2,7 @@ define([
     'uiCollection',
     'uiRegistry',
     'jquery',
-    'jquery/validate',
+    'mage/validation',
 ], function (Collection, Registry, $) {
     'use strict';
 
@@ -28,7 +28,7 @@ define([
         initialize: function () {
             this._super();
 
-            this.validatorInstance = $('#form-validate').validate();
+            this.validatorInstance = $('#form-validate').validation().validate();
             this.fieldset = document.getElementById('zip').closest('fieldset');
             this.fields = {
                 street: document.querySelector('.field.street'),
@@ -102,13 +102,23 @@ define([
                 }
 
                 Registry.get(childComponents, (...components) => {
+                    const form = this.validatorInstance.currentForm,
+                        // The widget has the submit handler if it was set after this component was initialized.
+                        submitHandler = originalSubmitHandler ?? $(form).validation('option', 'submitHandler');
+
                     isValidating = false;
 
                     if (components.some(component => component.validate()['valid'] === false)) {
+                        // Undo Magento_Customer/js/block-submit-on-send, which may run after this handler.
+                        setTimeout(() => $(form).find(':submit').prop('disabled', false));
                         return; // Invalid form, prevent submit.
                     }
 
-                    originalSubmitHandler(this.validatorInstance.currentForm);
+                    if (submitHandler) {
+                        submitHandler(form);
+                    } else {
+                        form.submit(); // E.g. the registration form, which has no submit handler.
+                    }
                 });
             }.bind(this);
         },
