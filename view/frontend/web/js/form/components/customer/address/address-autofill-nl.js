@@ -84,12 +84,17 @@ define([
         },
 
         _getValidatedAddress: function () {
-            const {postcode, city} = this.inputs,
-                controller = new AbortController();
+            const {postcode, city} = this.inputs;
 
-            this.lookupRequest = controller;
+            this.lookupController = new AbortController();
             this.loading(true);
-            getValidatedAddress('nl', this.inputs.getStreetValue(), postcode.value, city.value, controller.signal)
+            getValidatedAddress(
+                'nl',
+                this.inputs.getStreetValue(),
+                postcode.value,
+                city.value,
+                this.lookupController.signal
+            )
                 .then((result) => {
                     if (result === null) {
                         this.childHouseNumber().error($t('Address not found.'));
@@ -111,17 +116,7 @@ define([
                     this.status(AddressNlModel.status.VALID);
                     this.toggleFields(true);
                 })
-                .catch((error) => {
-                    if (controller.signal.aborted) {
-                        return;
-                    }
-
-                    if (error.cause?.status === 503) {
-                        this.setServiceUnavailable();
-                    } else {
-                        error.cause?.json().then(([{message}]) => this.childHouseNumber().error(message));
-                    }
-                })
+                .catch((error) => this.onLookupError(error))
                 .finally(() => {
                     this.loading(false);
                 });

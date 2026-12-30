@@ -1,9 +1,9 @@
 define([
     'uiCollection',
-    'jquery',
+    'mage/translate',
     'PostcodeEu_AddressValidation/js/model/address-nl',
     'PostcodeEu_AddressValidation/js/model/service-status',
-], function (Collection, $, AddressNlModel, ServiceStatus) {
+], function (Collection, $t, AddressNlModel, ServiceStatus) {
     'use strict';
 
     return Collection.extend({
@@ -21,7 +21,7 @@ define([
             },
             address: null,
             lookupTimeout: null,
-            lookupRequest: null,
+            lookupController: null,
             loading: false,
             status: null,
             settings: {},
@@ -123,7 +123,7 @@ define([
          */
         cancelLookup: function () {
             clearTimeout(this.lookupTimeout);
-            this.lookupRequest?.abort();
+            this.lookupController?.abort();
         },
 
         isPostcodeValid: function () {
@@ -149,25 +149,34 @@ define([
             this.loading(true);
             this.childHouseNumber().error(false);
 
-            this.lookupRequest = $.get({
-                url,
-                cache: true,
-                dataType: 'json',
-                success: ([response]) => {
-                    if (response.error) {
-                        return this.childHouseNumber().error(response.message);
+            this.lookupController = new AbortController();
+
+            fetch(url, {
+                headers: {'X-Requested-With': 'XMLHttpRequest'},
+                signal: this.lookupController.signal,
+            })
+                .then((response) => {
+                    if (response.ok) {
+                        return response.json();
                     }
 
-                    this.status(response.status);
+                    throw new Error(response.statusText, {cause: response});
+                })
+                .then(([result]) => {
+                    if (result.error) {
+                        return this.childHouseNumber().error(result.message);
+                    }
+
+                    this.status(result.status);
 
                     if (
                         this.status() === AddressNlModel.status.NOT_FOUND
-                        || !this.validateAddress(response.address)
+                        || !this.validateAddress(result.address)
                     ) {
                         return;
                     }
 
-                    this.address(response.address);
+                    this.address(result.address);
 
                     if (this.status() === AddressNlModel.status.ADDITION_INCORRECT) {
                         if (acceptUnknownAddition) {
@@ -177,27 +186,43 @@ define([
                             )[1].trim();
                             this.address.valueHasMutated();
                         } else {
-                            this.childHouseNumberSelect().setOptions(response.address.houseNumberAdditions);
+                            this.childHouseNumberSelect().setOptions(result.address.houseNumberAdditions);
                         }
                     } else {
                         this.toggleFields(true);
                     }
-                },
-            });
+                })
+                .catch((error) => this.onLookupError(error))
+                .finally(() => {
+                    this.loading(false);
+                });
+        },
 
-            this.lookupRequest.always(() => {
-                this.loading(false);
-            }).fail((jqXhr, textStatus) => {
-                if (textStatus === 'abort') {
-                    return;
-                }
+        /**
+         * @param {Error} error - Has the response as cause, if there is one.
+         */
+        onLookupError: async function (error) {
+            let message;
 
-                if (jqXhr.status === 503) {
-                    this.setServiceUnavailable(); // API seems to be down, restore standard address fields.
-                } else {
-                    this.childHouseNumber().error(jqXhr.responseJSON[0].message);
-                }
-            });
+            if (error.name === 'AbortError') {
+                return;
+            }
+
+            if (error.cause?.status === 503) {
+                this.setServiceUnavailable(); // API seems to be down, restore standard address fields.
+                return;
+            }
+
+            try {
+                [{message}] = await error.cause.json();
+            } catch {
+                console.error(error); // No response, or no message in it.
+                message = $t(
+                    'An error has occurred while retrieving address data. Please contact us if the problem persists.'
+                );
+            }
+
+            this.childHouseNumber().error(message);
         },
 
         validateAddress: function () {
