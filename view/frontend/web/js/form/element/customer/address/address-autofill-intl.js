@@ -10,6 +10,7 @@ define([
 
     return AddressAutofillIntl.extend({
         defaults: {
+            validationController: null,
             imports: {
                 fields: '${$.parentName}:fields',
                 inputs: '${$.parentName}:inputs',
@@ -40,9 +41,11 @@ define([
                 this.resetInputAddress();
 
                 if (street && postcode && city) {
+                    const signal = this.createValidationSignal();
+
                     this.loading(true);
 
-                    getValidatedAddress(this.countryCode, street, postcode, city)
+                    getValidatedAddress(this.countryCode, street, postcode, city, signal)
                         .then((result) => {
                             if (result !== null) {
                                 return residenceLine ? {...result, residenceLine} : result;
@@ -53,7 +56,7 @@ define([
                                 const fullStreet = `${residenceLine} ${street}`;
 
                                 prefilledAddressValue = `${postcode} ${city} ${fullStreet}`.trim();
-                                return getValidatedAddress(this.countryCode, fullStreet, postcode, city);
+                                return getValidatedAddress(this.countryCode, fullStreet, postcode, city, signal);
                             }
 
                             return null;
@@ -70,8 +73,15 @@ define([
                         })
                         .finally(() => {
                             this.loading(false);
+
+                            if (signal.aborted) {
+                                return; // Keep the customer's input.
+                            }
+
                             this.value(prefilledAddressValue);
-                            this.inputElement.classList.remove('postcodenl-autocomplete-address-input-blank');
+                            // The input may not be rendered yet.
+                            this.inputElement?.classList.remove('postcodenl-autocomplete-address-input-blank');
+                            this.validationController.abort(); // Done, remove the input listener.
                         });
                 } else {
                     // Set incomplete value to trigger validation and show error message.
@@ -80,6 +90,27 @@ define([
             }
 
             return this;
+        },
+
+        /**
+         * Get a signal to abort validation of the saved address, when the customer starts entering another one.
+         *
+         * @access private
+         * @return {AbortSignal}
+         */
+        createValidationSignal: function () {
+            this.validationController = new AbortController();
+
+            const {signal} = this.validationController;
+
+            // Listen on the document, because the input may not be rendered yet.
+            document.addEventListener('input', (e) => {
+                if (e.target.id === this.uid) {
+                    this.validationController.abort();
+                }
+            }, {signal});
+
+            return signal;
         },
 
         /**
@@ -107,12 +138,18 @@ define([
 
         onChangeCountry: function (countryCode) {
             if (this.isCountryChanged) {
+                this.validationController?.abort();
                 return this._super(countryCode);
             }
         },
 
         resetInputAddress: function () {
             this.inputs.toArray().forEach(input => { input.value = ''; });
+        },
+
+        destruct: function () {
+            this.validationController?.abort();
+            this._super();
         },
 
         toggleFields: function (state, force) {
