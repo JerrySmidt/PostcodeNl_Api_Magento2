@@ -84,10 +84,12 @@ define([
         },
 
         _getValidatedAddress: function () {
-            const {postcode, city} = this.inputs;
+            const {postcode, city} = this.inputs,
+                controller = new AbortController();
 
+            this.lookupRequest = controller;
             this.loading(true);
-            getValidatedAddress('nl', this.inputs.getStreetValue(), postcode.value, city.value)
+            getValidatedAddress('nl', this.inputs.getStreetValue(), postcode.value, city.value, controller.signal)
                 .then((result) => {
                     if (result === null) {
                         this.childHouseNumber().error($t('Address not found.'));
@@ -110,6 +112,10 @@ define([
                     this.toggleFields(true);
                 })
                 .catch((error) => {
+                    if (controller.signal.aborted) {
+                        return;
+                    }
+
                     if (error.cause?.status === 503) {
                         this.setServiceUnavailable();
                     } else {

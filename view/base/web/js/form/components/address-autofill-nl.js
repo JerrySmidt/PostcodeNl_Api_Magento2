@@ -21,6 +21,7 @@ define([
             },
             address: null,
             lookupTimeout: null,
+            lookupRequest: null,
             loading: false,
             status: null,
             settings: {},
@@ -55,7 +56,15 @@ define([
         },
 
         onChangeCountry: function (countryCode) {
+            this.cancelLookup();
+
             if (!ServiceStatus.isAvailable || countryCode !== 'NL') {
+                if (this.address() === null) {
+                    // Don't leave a postcode and house number without an address.
+                    this.childPostcode()?.clear().error(false);
+                    this.childHouseNumber()?.clear().error(false);
+                }
+
                 this.visible(false);
                 return;
             }
@@ -70,7 +79,7 @@ define([
         },
 
         onInputPostcode: function () {
-            clearTimeout(this.lookupTimeout);
+            this.cancelLookup();
 
             if (
                 !this.childPostcode().valueChangedByUser
@@ -90,7 +99,7 @@ define([
         },
 
         onInputHouseNumber: function (value) {
-            clearTimeout(this.lookupTimeout);
+            this.cancelLookup();
 
             if (
                 !this.childHouseNumber().valueChangedByUser
@@ -107,6 +116,14 @@ define([
                     this.getAddress();
                 }
             }, AddressNlModel.lookupDelay);
+        },
+
+        /**
+         * Cancel a scheduled or running lookup, so a late result can't overwrite newer input.
+         */
+        cancelLookup: function () {
+            clearTimeout(this.lookupTimeout);
+            this.lookupRequest?.abort();
         },
 
         isPostcodeValid: function () {
@@ -132,7 +149,7 @@ define([
             this.loading(true);
             this.childHouseNumber().error(false);
 
-            $.get({
+            this.lookupRequest = $.get({
                 url,
                 cache: true,
                 dataType: 'json',
@@ -166,9 +183,15 @@ define([
                         this.toggleFields(true);
                     }
                 },
-            }).always(() => {
+            });
+
+            this.lookupRequest.always(() => {
                 this.loading(false);
-            }).fail((jqXhr) => {
+            }).fail((jqXhr, textStatus) => {
+                if (textStatus === 'abort') {
+                    return;
+                }
+
                 if (jqXhr.status === 503) {
                     this.setServiceUnavailable(); // API seems to be down, restore standard address fields.
                 } else {
@@ -245,7 +268,7 @@ define([
         },
 
         destruct: function () {
-            clearTimeout(this.lookupTimeout);
+            this.cancelLookup();
             this.visible(false);
             this.toggleFields(true, true);
         },
